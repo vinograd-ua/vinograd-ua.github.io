@@ -712,6 +712,38 @@ var VIBER_URL = 'viber://chat?number=' + encodeURIComponent(PHONE);
 function saveCart(){ storage.set('grapeCart', JSON.stringify(cart)); }
 function fmt(n){ return n.toLocaleString('uk-UA'); }
 function esc(s){ return String(s || '').replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function safeUrl(u){
+  var s = String(u || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  return '';
+}
+function bindDelegation(){
+  var ci = document.getElementById('cart-items');
+  if (ci && !ci.dataset.bound){
+    ci.dataset.bound = '1';
+    ci.addEventListener('click', function(e){
+      var btn = e.target.closest('button[data-cart-act]');
+      if (!btn) return;
+      var id = btn.getAttribute('data-id') || '';
+      var t = btn.getAttribute('data-t') === 's' ? 's' : 'c';
+      var root = btn.getAttribute('data-root') || '';
+      var act = btn.getAttribute('data-cart-act');
+      if (act === 'dec') updateQty(id, t, -1, root);
+      else if (act === 'inc') updateQty(id, t, 1, root);
+      else if (act === 'rm') removeFromCart(id, t, root);
+    });
+  }
+  var catalog = document.getElementById('products-container');
+  if (catalog && !catalog.dataset.bound){
+    catalog.dataset.bound = '1';
+    catalog.addEventListener('click', function(e){
+      var chip = e.target.closest('.root-chip[data-pid][data-r]');
+      if (!chip) return;
+      setRoot(chip.getAttribute('data-pid'), chip.getAttribute('data-r'));
+    });
+  }
+}
 function T(uk, ru){ return currentLanguage === 'uk' ? uk : ru; }
 function track(event, params){ try { if (typeof gtag === 'function') gtag('event', event, params || {}); } catch(e){} }
 function applyLanguageToStatic(){
@@ -995,8 +1027,10 @@ function setKind(id, k){
   card.querySelectorAll('.kind-btn').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-k') === k); });
 }
 function renderCard(p){
-  var imgs = (p.img || []).map(function(src, i){
-    return '<img src="' + src + '" alt="' + esc(p.name) + '" class="' + (i === 0 ? 'active' : '') + '" loading="' + (i === 0 ? 'eager' : 'lazy') + '" decoding="async" onerror="this.style.display=\'none\'">';
+  var imgs = (p.img || []).map(function(rawSrc, i){
+    var src = safeUrl(rawSrc);
+    if (!src) return '';
+    return '<img src="' + esc(src) + '" alt="' + esc(p.name) + '" class="' + (i === 0 ? 'active' : '') + '" loading="' + (i === 0 ? 'eager' : 'lazy') + '" decoding="async" onerror="this.style.display=\'none\'">';
   }).join('');
 
   var dots = (p.img || []).length > 1 ? '<div class="gallery-controls">' + p.img.map(function(_, i){
@@ -1012,7 +1046,7 @@ function renderCard(p){
     saplingInner = '<strong>' + T('Немає в наявності', 'Нет в наличии') + '.</strong> ' + T('Саджанці цього сорту зараз відсутні. Напишіть у Viber — підкажу.', 'Саженцы этого сорта сейчас отсутствуют. Напишите в Viber — подскажу.');
   } else {
     var rootChips = eff.map(function(r){
-      return '<button class="root-chip' + (r.name === currentRoot ? ' on' : '') + (r.out ? ' root-out' : '') + '" data-r="' + esc(r.name) + '" onclick="APP.setRoot(\'' + p.id + '\',\'' + esc(r.name) + '\')">' + esc(r.name) + '</button>';
+      return '<button type="button" class="root-chip' + (r.name === currentRoot ? ' on' : '') + (r.out ? ' root-out' : '') + '" data-pid="' + esc(p.id) + '" data-r="' + esc(r.name) + '">' + esc(r.name) + '</button>';
     }).join('');
     saplingInner = '<strong>' + T('Привитий саджанець', 'Привитый саженец') + '.</strong> ' + T('Оберіть підщеп:', 'Выберите подвой:') + '<div class="root-selector"><div class="root-chips">' + rootChips + '</div></div>';
   }
@@ -1279,13 +1313,14 @@ function renderCart(){
     var t = it.t || 'c', root = it.root || '', price = unitPrice(p, t), sum = price * it.qty;
     if (t === 'c') { cutQty += it.qty; cutSum += sum; } else { saplSum += sum; }
     count += it.qty;
-    var rootParam = (t === 's' && root) ? (',\'' + root + '\'') : '';
     return '<div class="cart-item"><div class="cart-item-name">' + esc(p.name) + ' <em>(' + kindLabel(t, root) + ')</em></div>' +
       '<div class="cart-item-sub">' + fmt(price) + ' ₴ × ' + it.qty + ' = <strong>' + fmt(sum) + ' ₴</strong></div>' +
-      '<div class="cart-item-controls"><button class="qty-btn" onclick="APP.updateQty(\'' + it.id + '\',\'' + t + '\',-1' + rootParam + ')">−</button>' +
+      '<div class="cart-item-controls">' +
+      '<button type="button" class="qty-btn" data-cart-act="dec" data-id="' + esc(it.id) + '" data-t="' + esc(t) + '" data-root="' + esc(root) + '">−</button>' +
       '<span class="qty-val">' + it.qty + '</span>' +
-      '<button class="qty-btn" onclick="APP.updateQty(\'' + it.id + '\',\'' + t + '\',1' + rootParam + ')">+</button>' +
-      '<button class="rm" onclick="APP.removeFromCart(\'' + it.id + '\',\'' + t + '\'' + rootParam + ')">×</button></div></div>';
+      '<button type="button" class="qty-btn" data-cart-act="inc" data-id="' + esc(it.id) + '" data-t="' + esc(t) + '" data-root="' + esc(root) + '">+</button>' +
+      '<button type="button" class="rm" data-cart-act="rm" data-id="' + esc(it.id) + '" data-t="' + esc(t) + '" data-root="' + esc(root) + '">×</button>' +
+      '</div></div>';
   }).join('');
   var discount = 0;
   if (cutQty >= 10) {
@@ -1672,6 +1707,11 @@ function buildCleanSourceHtml(){
     var el = clone.querySelector(sel); if (el) el.remove();
   });
   clone.querySelectorAll('.adm-json-modal, .notification, .lightbox, #announce-bar').forEach(function(el){ el.remove(); });
+  clone.querySelectorAll('.product-description.open').forEach(function(el){ el.classList.remove('open'); });
+  clone.querySelectorAll('.product.desc-open').forEach(function(el){ el.classList.remove('desc-open'); });
+  clone.querySelectorAll('.filters-panel.open').forEach(function(el){ el.classList.remove('open'); });
+  var activeChips = clone.querySelector('#active-chips'); if (activeChips) activeChips.innerHTML = '';
+  var seo = clone.querySelector('#seo-catalog'); if (seo) seo.remove();
   var body = clone.querySelector('body'); if (body) { if (body.style) body.style.overflow = ''; body.classList.remove('has-announce'); }
   if (clone.style) clone.style.removeProperty('--announce-h');
   return '<!DOCTYPE html>\n' + clone.outerHTML;
@@ -1725,7 +1765,7 @@ function buildSiteHtml(onReady, onFail){
     } catch(e) { onFail(); }
   };
   try {
-    fetch(location.href, { cache: 'no-store' }).then(function(r){
+    fetch(location.origin + location.pathname, { cache: 'no-store' }).then(function(r){
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.text();
     }).then(function(html){
@@ -1932,7 +1972,7 @@ var ADMIN = {
     notify('Подвої збережено');
   },
   importJSON: function(){ var modal = document.createElement('div'); modal.className = 'adm-json-modal'; modal.innerHTML = '<div class="adm-json-box"><h3>📥 Імпорт з JSON</h3><textarea id="import-json"></textarea><button style="background:#27ae60;color:#fff" onclick="ADMIN.doImport()">✓ Імпортувати</button><button style="background:#f0f0f0;color:#555" onclick="this.closest(\'.adm-json-modal\').remove()">Скасувати</button></div>'; document.body.appendChild(modal); },
-  doImport: function(){ try { var arr = JSON.parse(document.getElementById('import-json').value); if (!Array.isArray(arr)) throw new Error('Це не масив'); var added = 0; arr.forEach(function(item){ if (!item.id || !item.name) return; if (admWorking.some(function(x){ return x.id === item.id; })) item.id = item.id + '_' + Date.now(); admWorking.push({ id: item.id, name: item.name, price: item.price || 100, cat: item.cat || '', stock: item.stock || '', sapling: item.sapling || 0, video: item.video || '', img: item.img || [], short_uk: item.short_uk || '', short_ru: item.short_ru || '', desc_uk: item.desc_uk || '', desc_ru: item.desc_ru || '', specs: item.specs || [], roots: item.roots, roots_out: item.roots_out, hidden: item.hidden }); added++; }); document.querySelector('.adm-json-modal').remove(); admTouch(); renderAdmList(); alert('Імпортовано: ' + added); } catch(e){ alert('Помилка JSON: ' + e.message); } },
+  doImport: function(){ try { var arr = JSON.parse(document.getElementById('import-json').value); if (!Array.isArray(arr)) throw new Error('Це не масив'); var added = 0; arr.forEach(function(item){ if (!item.id || !item.name) return; if (admWorking.some(function(x){ return x.id === item.id; })) item.id = item.id + '_' + Date.now(); admWorking.push({ id: item.id, name: item.name, price: item.price || 100, cat: item.cat || '', stock: item.stock || '', sapling: item.sapling || 0, video: item.video || '', img: (Array.isArray(item.img) ? item.img.map(safeUrl).filter(Boolean) : []), short_uk: item.short_uk || '', short_ru: item.short_ru || '', desc_uk: item.desc_uk || '', desc_ru: item.desc_ru || '', specs: item.specs || [], roots: item.roots, roots_out: item.roots_out, hidden: item.hidden }); added++; }); document.querySelector('.adm-json-modal').remove(); admTouch(); renderAdmList(); alert('Імпортовано: ' + added); } catch(e){ alert('Помилка JSON: ' + e.message); } },
   exportJSON: function(){ var blob = new Blob([JSON.stringify(admWorking, null, 2)], { type: 'application/json' }); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'products-backup.json'; a.click(); },
   exportHTML: function(){
     admSyncProducts(); admDirty = false; admClearDraft();
@@ -2177,7 +2217,7 @@ function renderSeoCatalog(){
   if (!el) {
     el = document.createElement('div');
     el.id = 'seo-catalog';
-    el.setAttribute('aria-hidden', 'true');
+    
     el.style.cssText = 'position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;';
     var catalog = document.getElementById('catalog') || document.body;
     catalog.appendChild(el);
@@ -2215,6 +2255,7 @@ function init(){
     var t = opt.getAttribute('data-' + currentLanguage);
     if (t) opt.textContent = t;
   });
+  bindDelegation();
   renderRootstocksBlock();
   updateInfoCardRoots();
   renderProducts(); renderCart();
